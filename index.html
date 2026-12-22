@@ -84,36 +84,70 @@ document.getElementById("status").innerText="Não foi possível abrir a câmera.
 }
 }
 
+
 async function readLabel(){
 if(!camera){
 alert("Abra a câmera primeiro.");
 return;
 }
+
 try{
-document.getElementById("status").innerText="Reconhecendo texto... aguarde.";
+document.getElementById("status").innerText="Ampliando região do peso...";
+
 const video=document.getElementById("video");
 const canvas=document.createElement("canvas");
-canvas.width=video.videoWidth;
-canvas.height=video.videoHeight;
-canvas.getContext("2d").drawImage(video,0,0);
-if(!worker){
-worker=await Tesseract.createWorker("por");
+
+const w=video.videoWidth;
+const h=video.videoHeight;
+
+if(!w||!h){
+throw new Error("Câmera ainda não está pronta.");
 }
+
+// Recorta o canto inferior direito
+const cropW=Math.floor(w*0.30);
+const cropH=Math.floor(h*0.25);
+const cropX=w-cropW;
+const cropY=h-cropH;
+
+// Amplia a imagem
+canvas.width=cropW*4;
+canvas.height=cropH*4;
+
+const ctx=canvas.getContext("2d");
+ctx.filter="grayscale(1) contrast(200%)";
+ctx.drawImage(
+video,
+cropX,cropY,cropW,cropH,
+0,0,canvas.width,canvas.height
+);
+
+document.getElementById("status").innerText="Reconhecendo peso...";
+
+if(!worker){
+worker=await Tesseract.createWorker("eng");
+}
+
 const result=await worker.recognize(canvas);
-const text=result.data.text;
-const matches=text.match(/\b\d{1,3}[,.]\d{2}\b/g);
+const texto=result.data.text.replace(/\s/g,"");
+
+const matches=texto.match(/\d{1,3}[,.]\d{2}/g);
+
 if(matches&&matches.length){
-document.getElementById("weight").value=matches[0].replace(".",",");
+const valor=matches[0].replace(".",",");
+document.getElementById("weight").value=valor;
 document.getElementById("status").innerText=
-"Valor encontrado: "+matches[0]+". Confira antes de adicionar.";
+"Peso encontrado: "+valor+" kg. Confira antes de adicionar.";
 }else{
 document.getElementById("status").innerText=
-"Não encontrei um peso. Tente aproximar a câmera e repetir.";
+"Peso não encontrado. Aproxime a câmera e tente novamente.";
 }
+
 }catch(e){
-document.getElementById("status").innerText="Erro na leitura. Tente novamente.";
+document.getElementById("status").innerText="Erro: "+e.message;
 }
 }
+
 
 async function scanBarcode(){
 if(!camera){
