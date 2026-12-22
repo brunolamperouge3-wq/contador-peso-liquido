@@ -1,29 +1,77 @@
 
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Contador de Peso Líquido</title>
+
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
 <style>
 *{box-sizing:border-box}
-body{font-family:Arial;background:#101820;color:white;text-align:center;padding:15px;margin:0}
+body{
+font-family:Arial,sans-serif;
+background:#101820;
+color:white;
+text-align:center;
+padding:15px;
+margin:0
+}
 h1{font-size:23px}
-.card{background:#1e2d3a;padding:18px;border-radius:15px;margin:14px auto;max-width:450px}
-.total{font-size:42px;color:#35d07f;font-weight:bold}
-button{padding:14px;margin:5px;border:0;border-radius:9px;font-size:15px;font-weight:bold;cursor:pointer}
-input{width:85%;padding:14px;font-size:22px;border-radius:8px;border:0;margin:10px}
+.card{
+background:#1e2d3a;
+padding:18px;
+border-radius:15px;
+margin:14px auto;
+max-width:450px
+}
+.total{
+font-size:42px;
+color:#35d07f;
+font-weight:bold
+}
+button{
+padding:14px;
+margin:5px;
+border:0;
+border-radius:9px;
+font-size:15px;
+font-weight:bold;
+cursor:pointer
+}
+input{
+width:85%;
+padding:14px;
+font-size:22px;
+border-radius:8px;
+border:0;
+margin:10px
+}
 .green{background:#35d07f;color:#102018}
 .yellow{background:#ffbd44;color:#222}
 .red{background:#ed5555;color:white}
 .blue{background:#3299dd;color:white}
-video{width:100%;border-radius:12px;background:#000}
-li{padding:9px;text-align:left;border-bottom:1px solid #40515f}
+video{
+width:100%;
+border-radius:12px;
+background:#000
+}
+li{
+padding:9px;
+text-align:left;
+border-bottom:1px solid #40515f
+}
 small{color:#bdcbd5}
-#status{color:#ffbd44;min-height:24px}
+#status{
+color:#ffbd44;
+min-height:35px;
+font-weight:bold
+}
 </style>
 </head>
+
 <body>
 
 <h1>CONTADOR DE PESO LÍQUIDO</h1>
@@ -31,27 +79,60 @@ small{color:#bdcbd5}
 <div class="card">
 <p>CAIXAS REGISTRADAS</p>
 <h2 id="count">0 / 25</h2>
+
 <p>PESO TOTAL</p>
-<div class="total"><span id="total">0,00</span> kg</div>
+<div class="total">
+<span id="total">0,00</span> kg
+</div>
 </div>
 
 <div class="card">
-<h3>LEITURA DA ETIQUETA</h3>
+<h3>LEITURA AUTOMÁTICA</h3>
+
 <video id="video" autoplay playsinline muted></video>
+
 <p id="status">Câmera desligada</p>
-<button class="blue" onclick="startCamera()">ABRIR CÂMERA</button>
-<button class="green" onclick="readLabel()">LER PESO DA ETIQUETA</button>
-<button class="yellow" onclick="scanBarcode()">LER CÓDIGO DE BARRAS</button>
-<small>Enquadre a etiqueta inteira e mantenha o celular firme.</small>
+
+<button class="green" onclick="startCamera()">
+INICIAR LEITURA
+</button>
+
+<button class="yellow" onclick="pauseCamera()">
+PAUSAR
+</button>
+
+<button class="blue" onclick="startCamera()">
+REINICIAR
+</button>
+
+<p><small>
+Aponte para a etiqueta. O aplicativo procura o peso no canto inferior direito.
+</small></p>
 </div>
 
 <div class="card">
-<h3>CONFIRMAR PESO</h3>
-<input id="weight" type="text" inputmode="decimal" placeholder="Ex.: 12,50">
+<h3>ADICIONAR MANUALMENTE</h3>
+
+<input
+id="weight"
+type="text"
+inputmode="decimal"
+placeholder="Ex.: 12,50"
+>
+
 <br>
-<button class="green" onclick="addWeight()">ADICIONAR PESO</button>
-<button class="yellow" onclick="undo()">DESFAZER</button>
-<button class="red" onclick="clearAll()">LIMPAR TUDO</button>
+
+<button class="green" onclick="addManual()">
+ADICIONAR PESO
+</button>
+
+<button class="yellow" onclick="undo()">
+DESFAZER ÚLTIMA
+</button>
+
+<button class="red" onclick="clearAll()">
+LIMPAR TUDO
+</button>
 </div>
 
 <div class="card">
@@ -60,144 +141,328 @@ small{color:#bdcbd5}
 </div>
 
 <script>
+
 let weights=[];
 let camera=null;
 let worker=null;
 
+let autoReading=false;
+let readingBusy=false;
+
+let lastCandidate="";
+let candidateCount=0;
+let labelReady=true;
+let emptyCount=0;
+
 function update(){
-document.getElementById("count").innerText=weights.length+" / 25";
+
+document.getElementById("count").innerText=
+weights.length+" / 25";
+
 let total=weights.reduce((a,b)=>a+b,0);
-document.getElementById("total").innerText=total.toFixed(2).replace(".",",");
+
+document.getElementById("total").innerText=
+total.toFixed(2).replace(".",",");
+
 document.getElementById("history").innerHTML=
-weights.map((w,i)=>"<li>Caixa "+(i+1)+": "+w.toFixed(2).replace(".",",")+" kg</li>").join("");
+weights.map((w,i)=>
+"<li>Caixa "+(i+1)+": "+
+w.toFixed(2).replace(".",",")+" kg</li>"
+).join("");
+
 }
 
 async function startCamera(){
-try{
-camera=await navigator.mediaDevices.getUserMedia({
-video:{facingMode:{ideal:"environment"}},audio:false
-});
-document.getElementById("video").srcObject=camera;
-document.getElementById("status").innerText="Câmera ligada. Enquadre a etiqueta.";
-}catch(e){
-document.getElementById("status").innerText="Não foi possível abrir a câmera. Verifique a permissão.";
-}
-}
 
-
-async function readLabel(){
-if(!camera){
-alert("Abra a câmera primeiro.");
+if(weights.length>=25){
+alert("Limite de 25 caixas atingido.");
 return;
 }
 
 try{
-document.getElementById("status").innerText="Ampliando região do peso...";
+
+if(!camera){
+
+camera=await navigator.mediaDevices.getUserMedia({
+video:{
+facingMode:{ideal:"environment"}
+},
+audio:false
+});
+
+}
 
 const video=document.getElementById("video");
-const canvas=document.createElement("canvas");
+
+video.srcObject=camera;
+
+await video.play();
+
+document.getElementById("status").innerText=
+"Preparando leitor automático...";
+
+if(!worker){
+
+worker=await Tesseract.createWorker("eng");
+
+await worker.setParameters({
+tessedit_pageseg_mode:"7",
+tessedit_char_whitelist:"0123456789,."
+});
+
+}
+
+autoReading=true;
+
+lastCandidate="";
+candidateCount=0;
+labelReady=true;
+emptyCount=0;
+
+document.getElementById("status").innerText=
+"Leitor ativo. Procurando peso...";
+
+automaticLoop();
+
+}catch(e){
+
+document.getElementById("status").innerText=
+"Erro ao abrir câmera: "+e.message;
+
+}
+
+}
+
+function pauseCamera(){
+
+autoReading=false;
+
+document.getElementById("status").innerText=
+"Leitura pausada.";
+
+}
+
+function stopCamera(){
+
+autoReading=false;
+
+if(camera){
+
+camera.getTracks().forEach(track=>track.stop());
+
+camera=null;
+
+}
+
+document.getElementById("video").srcObject=null;
+
+document.getElementById("status").innerText=
+"Câmera desligada.";
+
+}
+
+async function automaticLoop(){
+
+if(!autoReading||readingBusy)return;
+
+if(weights.length>=25){
+
+autoReading=false;
+
+document.getElementById("status").innerText=
+"Limite de 25 caixas atingido.";
+
+return;
+
+}
+
+readingBusy=true;
+
+try{
+
+const video=document.getElementById("video");
 
 const w=video.videoWidth;
 const h=video.videoHeight;
 
-if(!w||!h){
-throw new Error("Câmera ainda não está pronta.");
-}
+if(!w||!h)throw new Error("Câmera não está pronta.");
 
-// Recorta o canto inferior direito
-const cropW=Math.floor(w*0.30);
-const cropH=Math.floor(h*0.25);
+// Região inferior direita da imagem
+
+const cropW=Math.floor(w*0.40);
+const cropH=Math.floor(h*0.30);
+
 const cropX=w-cropW;
 const cropY=h-cropH;
 
-// Amplia a imagem
-canvas.width=cropW*4;
-canvas.height=cropH*4;
+// Ampliação e melhoria da imagem
+
+const canvas=document.createElement("canvas");
+
+canvas.width=cropW*2;
+canvas.height=cropH*2;
 
 const ctx=canvas.getContext("2d");
-ctx.filter="grayscale(1) contrast(200%)";
+
+ctx.filter="grayscale(1) contrast(180%)";
+
 ctx.drawImage(
 video,
 cropX,cropY,cropW,cropH,
 0,0,canvas.width,canvas.height
 );
 
-document.getElementById("status").innerText="Reconhecendo peso...";
-
-if(!worker){
-worker=await Tesseract.createWorker("eng");
-}
+// Reconhecimento de texto
 
 const result=await worker.recognize(canvas);
-const texto=result.data.text.replace(/\s/g,"");
+
+const texto=result.data.text
+.replace(/\s/g,"")
+.replace(/O(?=\d)/g,"0");
 
 const matches=texto.match(/\d{1,3}[,.]\d{2}/g);
 
 if(matches&&matches.length){
+
+emptyCount=0;
+
 const valor=matches[0].replace(".",",");
-document.getElementById("weight").value=valor;
-document.getElementById("status").innerText=
-"Peso encontrado: "+valor+" kg. Confira antes de adicionar.";
+
+const numero=parseFloat(valor.replace(",","."));
+
+if(numero>0&&numero<1000){
+
+if(valor===lastCandidate){
+
+candidateCount++;
+
 }else{
+
+lastCandidate=valor;
+candidateCount=1;
+
+}
+
+if(candidateCount>=2&&labelReady){
+
+weights.push(numero);
+
+update();
+
+labelReady=false;
+
 document.getElementById("status").innerText=
-"Peso não encontrado. Aproxime a câmera e tente novamente.";
+"Peso registrado: "+valor+
+" kg. Retire a etiqueta para a próxima.";
+
+}
+
+}
+
+}else{
+
+emptyCount++;
+
+if(emptyCount>=3){
+
+labelReady=true;
+lastCandidate="";
+candidateCount=0;
+
+document.getElementById("status").innerText=
+"Procurando próxima etiqueta...";
+
+}
+
 }
 
 }catch(e){
-document.getElementById("status").innerText="Erro: "+e.message;
-}
+
+document.getElementById("status").innerText=
+"Tentando novamente...";
+
 }
 
+finally{
 
-async function scanBarcode(){
-if(!camera){
-alert("Abra a câmera primeiro.");
-return;
-}
-if(!("BarcodeDetector" in window)){
-alert("Este navegador não oferece leitura de código de barras. Use o reconhecimento do peso impresso.");
-return;
-}
-try{
-const detector=new BarcodeDetector();
-const codes=await detector.detect(document.getElementById("video"));
-if(codes.length){
-document.getElementById("status").innerText="Código encontrado: "+codes[0].rawValue;
-}else{
-document.getElementById("status").innerText="Código não encontrado. Aproxime a câmera.";
-}
-}catch(e){
-document.getElementById("status").innerText="Não foi possível ler o código.";
-}
+readingBusy=false;
+
+if(autoReading){
+
+setTimeout(automaticLoop,300);
+
 }
 
-function addWeight(){
-let v=parseFloat(document.getElementById("weight").value.replace(",","."));
+}
+
+}
+
+function addManual(){
+
+let v=parseFloat(
+document.getElementById("weight").value
+.replace(",",".")
+);
+
 if(!Number.isFinite(v)||v<=0){
+
 alert("Digite um peso válido.");
 return;
+
 }
+
 if(weights.length>=25){
+
 alert("Limite de 25 caixas atingido.");
 return;
+
 }
+
 weights.push(v);
+
 document.getElementById("weight").value="";
+
 update();
+
 }
 
 function undo(){
+
+if(weights.length===0)return;
+
 weights.pop();
+
+labelReady=true;
+lastCandidate="";
+candidateCount=0;
+
 update();
+
 }
 
 function clearAll(){
+
 if(confirm("Apagar todas as leituras?")){
+
 weights=[];
+
+labelReady=true;
+lastCandidate="";
+candidateCount=0;
+emptyCount=0;
+
 update();
+
+document.getElementById("status").innerText=
+"Contagem zerada. Pronto para começar.";
+
 }
+
 }
+
 update();
+
 </script>
+
 </body>
 </html>
