@@ -1,61 +1,167 @@
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Contador de Peso Líquido</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
-body{font-family:Arial;background:#101820;color:white;text-align:center;padding:20px}
-.card{background:#1e2d3a;padding:20px;border-radius:15px;margin:15px auto;max-width:400px}
-h1{font-size:25px}
+*{box-sizing:border-box}
+body{font-family:Arial;background:#101820;color:white;text-align:center;padding:15px;margin:0}
+h1{font-size:23px}
+.card{background:#1e2d3a;padding:18px;border-radius:15px;margin:14px auto;max-width:450px}
 .total{font-size:42px;color:#35d07f;font-weight:bold}
-input{width:85%;padding:14px;font-size:20px;border-radius:8px;border:0;margin:10px}
-button{padding:14px;margin:5px;border:0;border-radius:8px;font-size:16px;font-weight:bold}
-.add{background:#35d07f}
-.undo{background:#ffbd44}
-.clear{background:#ed5555;color:white}
-li{padding:8px;text-align:left}
+button{padding:14px;margin:5px;border:0;border-radius:9px;font-size:15px;font-weight:bold;cursor:pointer}
+input{width:85%;padding:14px;font-size:22px;border-radius:8px;border:0;margin:10px}
+.green{background:#35d07f;color:#102018}
+.yellow{background:#ffbd44;color:#222}
+.red{background:#ed5555;color:white}
+.blue{background:#3299dd;color:white}
+video{width:100%;border-radius:12px;background:#000}
+li{padding:9px;text-align:left;border-bottom:1px solid #40515f}
+small{color:#bdcbd5}
+#status{color:#ffbd44;min-height:24px}
 </style>
 </head>
 <body>
+
 <h1>CONTADOR DE PESO LÍQUIDO</h1>
+
 <div class="card">
 <p>CAIXAS REGISTRADAS</p>
 <h2 id="count">0 / 25</h2>
 <p>PESO TOTAL</p>
-<div class="total"><span id="total">0.000</span> kg</div>
+<div class="total"><span id="total">0,00</span> kg</div>
 </div>
+
 <div class="card">
-<h3>Adicionar peso da etiqueta</h3>
-<input id="weight" type="number" step="0.001" placeholder="Peso em kg">
+<h3>LEITURA DA ETIQUETA</h3>
+<video id="video" autoplay playsinline muted></video>
+<p id="status">Câmera desligada</p>
+<button class="blue" onclick="startCamera()">ABRIR CÂMERA</button>
+<button class="green" onclick="readLabel()">LER PESO DA ETIQUETA</button>
+<button class="yellow" onclick="scanBarcode()">LER CÓDIGO DE BARRAS</button>
+<small>Enquadre a etiqueta inteira e mantenha o celular firme.</small>
+</div>
+
+<div class="card">
+<h3>CONFIRMAR PESO</h3>
+<input id="weight" type="text" inputmode="decimal" placeholder="Ex.: 12,50">
 <br>
-<button class="add" onclick="addWeight()">ADICIONAR PESO</button>
-<button class="undo" onclick="undo()">DESFAZER</button>
-<button class="clear" onclick="clearAll()">LIMPAR</button>
+<button class="green" onclick="addWeight()">ADICIONAR PESO</button>
+<button class="yellow" onclick="undo()">DESFAZER</button>
+<button class="red" onclick="clearAll()">LIMPAR TUDO</button>
 </div>
+
 <div class="card">
-<h3>Histórico de leituras</h3>
+<h3>HISTÓRICO</h3>
 <ul id="history"></ul>
 </div>
+
 <script>
 let weights=[];
+let camera=null;
+let worker=null;
+
 function update(){
 document.getElementById("count").innerText=weights.length+" / 25";
 let total=weights.reduce((a,b)=>a+b,0);
-document.getElementById("total").innerText=total.toFixed(3);
-document.getElementById("history").innerHTML=weights.map((w,i)=>"<li>Caixa "+(i+1)+": "+w.toFixed(3)+" kg</li>").join("");
+document.getElementById("total").innerText=total.toFixed(2).replace(".",",");
+document.getElementById("history").innerHTML=
+weights.map((w,i)=>"<li>Caixa "+(i+1)+": "+w.toFixed(2).replace(".",",")+" kg</li>").join("");
 }
+
+async function startCamera(){
+try{
+camera=await navigator.mediaDevices.getUserMedia({
+video:{facingMode:{ideal:"environment"}},audio:false
+});
+document.getElementById("video").srcObject=camera;
+document.getElementById("status").innerText="Câmera ligada. Enquadre a etiqueta.";
+}catch(e){
+document.getElementById("status").innerText="Não foi possível abrir a câmera. Verifique a permissão.";
+}
+}
+
+async function readLabel(){
+if(!camera){
+alert("Abra a câmera primeiro.");
+return;
+}
+try{
+document.getElementById("status").innerText="Reconhecendo texto... aguarde.";
+const video=document.getElementById("video");
+const canvas=document.createElement("canvas");
+canvas.width=video.videoWidth;
+canvas.height=video.videoHeight;
+canvas.getContext("2d").drawImage(video,0,0);
+if(!worker){
+worker=await Tesseract.createWorker("por");
+}
+const result=await worker.recognize(canvas);
+const text=result.data.text;
+const matches=text.match(/\b\d{1,3}[,.]\d{2}\b/g);
+if(matches&&matches.length){
+document.getElementById("weight").value=matches[0].replace(".",",");
+document.getElementById("status").innerText=
+"Valor encontrado: "+matches[0]+". Confira antes de adicionar.";
+}else{
+document.getElementById("status").innerText=
+"Não encontrei um peso. Tente aproximar a câmera e repetir.";
+}
+}catch(e){
+document.getElementById("status").innerText="Erro na leitura. Tente novamente.";
+}
+}
+
+async function scanBarcode(){
+if(!camera){
+alert("Abra a câmera primeiro.");
+return;
+}
+if(!("BarcodeDetector" in window)){
+alert("Este navegador não oferece leitura de código de barras. Use o reconhecimento do peso impresso.");
+return;
+}
+try{
+const detector=new BarcodeDetector();
+const codes=await detector.detect(document.getElementById("video"));
+if(codes.length){
+document.getElementById("status").innerText="Código encontrado: "+codes[0].rawValue;
+}else{
+document.getElementById("status").innerText="Código não encontrado. Aproxime a câmera.";
+}
+}catch(e){
+document.getElementById("status").innerText="Não foi possível ler o código.";
+}
+}
+
 function addWeight(){
-let v=parseFloat(document.getElementById("weight").value);
-if(!Number.isFinite(v)||v<=0){alert("Digite um peso válido");return;}
-if(weights.length>=25){alert("Limite de 25 caixas atingido");return;}
+let v=parseFloat(document.getElementById("weight").value.replace(",","."));
+if(!Number.isFinite(v)||v<=0){
+alert("Digite um peso válido.");
+return;
+}
+if(weights.length>=25){
+alert("Limite de 25 caixas atingido.");
+return;
+}
 weights.push(v);
 document.getElementById("weight").value="";
 update();
 }
-function undo(){weights.pop();update();}
+
+function undo(){
+weights.pop();
+update();
+}
+
 function clearAll(){
-if(confirm("Apagar todas as leituras?")){weights=[];update();}
+if(confirm("Apagar todas as leituras?")){
+weights=[];
+update();
+}
 }
 update();
 </script>
