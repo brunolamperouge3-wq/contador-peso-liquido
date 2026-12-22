@@ -6,21 +6,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Contador de Peso Líquido</title>
 <style>
-body{font-family:Arial,sans-serif;background:#f1f3f5;margin:0;padding:16px;text-align:center}
-main{max-width:500px;margin:auto;background:white;padding:18px;border-radius:14px}
+*{box-sizing:border-box}
+body{font-family:Arial;background:#f1f3f5;margin:0;padding:12px;text-align:center}
+main{max-width:500px;margin:auto;background:white;padding:16px;border-radius:14px}
 h2{margin-top:5px}
 video{width:100%;background:#222;border-radius:10px;margin-top:12px}
 button{padding:13px;margin:5px;border:0;border-radius:8px;background:#1769aa;color:white;font-size:16px}
-button.sec{background:#555}
-button.red{background:#b52b2b}
-input{padding:12px;width:75%;font-size:18px;margin:8px}
-.total{font-size:36px;font-weight:bold;color:#087b43;margin:12px}
-#status{padding:10px;background:#eee;border-radius:8px;margin:10px 0}
+.sec{background:#555}
+.red{background:#b52b2b}
+input{padding:12px;width:70%;font-size:18px;margin:8px}
+.total{font-size:38px;font-weight:bold;color:#087b43;margin:12px}
+#status{padding:12px;background:#eee;border-radius:8px;margin:10px 0;overflow-wrap:anywhere}
+.codigo{background:#e8f1ff;padding:12px;border-radius:8px;text-align:left;overflow-wrap:anywhere}
 ul{padding-left:25px;text-align:left}
 </style>
 </head>
 <body>
 <main>
+
 <h2>Contador de Peso Líquido</h2>
 
 <div class="total"><span id="total">0,00</span> kg</div>
@@ -35,6 +38,18 @@ ul{padding-left:25px;text-align:left}
 
 <div id="status">Aguardando câmera...</div>
 
+<div class="codigo">
+<strong>Último código capturado:</strong>
+<div id="ultimoCodigo">Nenhum código lido</div>
+<br>
+<strong>Empenho:</strong>
+<div id="empenho">---</div>
+<strong>Peso líquido:</strong>
+<div id="pesoLido">---</div>
+<strong>Tara:</strong>
+<div id="taraLida">---</div>
+</div>
+
 <hr>
 
 <h3>Adicionar manualmente</h3>
@@ -43,11 +58,12 @@ ul{padding-left:25px;text-align:left}
 
 <hr>
 
-<h3>Leituras</h3>
+<h3>Histórico de leituras</h3>
 <ul id="historico"></ul>
 
 <button class="sec" onclick="desfazer()">Desfazer última</button>
 <button class="red" onclick="limpar()">Limpar tudo</button>
+
 </main>
 
 <script>
@@ -56,28 +72,37 @@ let stream=null;
 let detector=null;
 let lendo=false;
 let travado=false;
-let codigoAnterior="";
-let ultimoCodigo=0;
+let ultimoCodigoDetectado="";
 let ultimoVisto=0;
+let processando=false;
 
 const video=document.getElementById("video");
 const statusEl=document.getElementById("status");
 
 function atualizar(){
-let total=pesos.reduce((s,p)=>s+p,0);
+const total=pesos.reduce((s,p)=>s+p.peso,0);
+
 document.getElementById("total").innerText=
 total.toFixed(2).replace(".",",");
+
 document.getElementById("caixas").innerText=
 pesos.length+" etiquetas lidas";
 
 document.getElementById("historico").innerHTML=
 pesos.map((p,i)=>
-"<li>Etiqueta "+(i+1)+": "+p.toFixed(2).replace(".",",")+" kg</li>"
+"<li>Etiqueta "+(i+1)+": "+
+p.peso.toFixed(2).replace(".",",")+" kg"+
+" | Empenho: "+p.empenho+"</li>"
 ).reverse().join("");
 }
 
 function interpretarCodigo(codigo){
-const resultado=codigo.match(/^([A-Z0-9]{10})(\d{5})0(\d{4})$/i);
+
+const limpo=codigo.replace(/\s/g,"").toUpperCase();
+
+const resultado=limpo.match(
+/^([A-Z0-9]{10})(\d{5})0(\d{4})$/
+);
 
 if(!resultado)return null;
 
@@ -88,35 +113,45 @@ tara:Number(resultado[3])/100
 };
 }
 
-function registrarPeso(peso,empenho){
-pesos.push(peso);
+function registrarPeso(peso,empenho,tara){
+pesos.push({
+peso:peso,
+empenho:empenho,
+tara:tara
+});
+
 atualizar();
+
 statusEl.innerText=
-"Leitura registrada! Empenho: "+empenho+
-" | Peso líquido: "+peso.toFixed(2).replace(".",",")+" kg";
+"ETIQUETA REGISTRADA! Peso: "+
+peso.toFixed(2).replace(".",",")+" kg";
 }
 
 async function iniciarCamera(){
+
 try{
+
 if(!("BarcodeDetector" in window)){
 statusEl.innerText=
-"Este navegador não oferece leitor de código de barras. Precisaremos usar outro método.";
+"Este navegador não oferece leitor de código de barras.";
 return;
 }
 
 const formatos=await BarcodeDetector.getSupportedFormats();
-const aceitos=["code_128","ean_13","ean_8","itf","qr_code","data_matrix","codabar","upc_a","upc_e"];
-const disponiveis=aceitos.filter(f=>formatos.includes(f));
 
-if(disponiveis.length===0){
-statusEl.innerText="Nenhum formato de código compatível encontrado.";
+if(!formatos.length){
+statusEl.innerText="Nenhum formato compatível encontrado.";
 return;
 }
 
-detector=new BarcodeDetector({formats:disponiveis});
+detector=new BarcodeDetector({formats:formatos});
 
 stream=await navigator.mediaDevices.getUserMedia({
-video:{facingMode:{ideal:"environment"}},
+video:{
+facingMode:{ideal:"environment"},
+width:{ideal:1280},
+height:{ideal:720}
+},
 audio:false
 });
 
@@ -125,62 +160,131 @@ await video.play();
 
 lendo=true;
 travado=false;
-codigoAnterior="";
+ultimoCodigoDetectado="";
 ultimoVisto=0;
 
-statusEl.innerText="Câmera ligada. Aponte para o código de barras.";
+statusEl.innerText=
+"Câmera ligada. Aponte para o código na etiqueta.";
+
 requestAnimationFrame(lerCodigo);
 
 }catch(e){
-statusEl.innerText="Erro ao abrir a câmera: "+e.message;
+statusEl.innerText="Erro ao abrir câmera: "+e.message;
 }
 }
 
 async function lerCodigo(){
-if(!lendo)return;
+
+if(!lendo || processando)return;
+
+processando=true;
 
 try{
-const codigos=await detector.detect(video);
+
+if(video.readyState>=2){
+
+const largura=video.videoWidth;
+const altura=video.videoHeight;
+
+if(largura>0 && altura>0){
+
+// Região inferior esquerda da imagem.
+const x=0;
+const y=Math.floor(altura*0.45);
+const w=Math.floor(largura*0.70);
+const h=Math.floor(altura*0.55);
+
+const canvas=document.createElement("canvas");
+canvas.width=w;
+canvas.height=h;
+
+const ctx=canvas.getContext("2d");
+
+ctx.drawImage(
+video,
+x,y,w,h,
+0,0,w,h
+);
+
+const codigos=await detector.detect(canvas);
 const agora=Date.now();
 
 if(codigos.length){
+
 const codigo=codigos[0].rawValue;
 ultimoVisto=agora;
 
-if(!travado && codigo!==codigoAnterior){
-codigoAnterior=codigo;
+document.getElementById("ultimoCodigo").innerText=codigo;
+
+if(!travado && codigo!==ultimoCodigoDetectado){
+
+ultimoCodigoDetectado=codigo;
+
 const dados=interpretarCodigo(codigo);
 
 if(dados){
-registrarPeso(dados.liquido,dados.empenho);
+
+document.getElementById("empenho").innerText=dados.empenho;
+document.getElementById("pesoLido").innerText=
+dados.liquido.toFixed(2).replace(".",",")+" kg";
+document.getElementById("taraLida").innerText=
+dados.tara.toFixed(2).replace(".",",")+" kg";
+
+registrarPeso(
+dados.liquido,
+dados.empenho,
+dados.tara
+);
+
 travado=true;
+
 }else{
-statusEl.innerText="Código lido, mas formato não reconhecido: "+codigo;
-}
-}
-}else if(travado && agora-ultimoVisto>1200){
-travado=false;
-codigoAnterior="";
-statusEl.innerText="Pronto para ler a próxima etiqueta.";
-}
-}catch(e){
-statusEl.innerText="Erro durante a leitura.";
+
+statusEl.innerText=
+"Código capturado, mas formato não reconhecido. Confira o código acima.";
 }
 
-if(lendo)requestAnimationFrame(lerCodigo);
+}
+
+}else if(travado && agora-ultimoVisto>1500){
+
+travado=false;
+ultimoCodigoDetectado="";
+statusEl.innerText="Pronto para a próxima etiqueta.";
+
+}
+
+}
+}
+
+}catch(e){
+
+statusEl.innerText="Erro na leitura: "+e.message;
+
+}
+
+processando=false;
+
+if(lendo){
+requestAnimationFrame(lerCodigo);
+}
 }
 
 function pararCamera(){
+
 lendo=false;
+
 if(stream){
 stream.getTracks().forEach(t=>t.stop());
 stream=null;
 }
+
 video.srcObject=null;
 statusEl.innerText="Câmera pausada.";
 }
 
 function adicionarManual(){
+
 const campo=document.getElementById("manual");
 const peso=Number(campo.value);
 
@@ -189,11 +293,12 @@ alert("Digite um peso válido.");
 return;
 }
 
-registrarPeso(peso,"Manual");
+registrarPeso(peso,"Manual",0);
 campo.value="";
 }
 
 function desfazer(){
+
 if(pesos.length){
 pesos.pop();
 atualizar();
@@ -202,6 +307,7 @@ statusEl.innerText="Última leitura desfeita.";
 }
 
 function limpar(){
+
 if(confirm("Deseja apagar todas as leituras?")){
 pesos=[];
 atualizar();
